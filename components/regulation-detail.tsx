@@ -1,4 +1,4 @@
-import { History } from 'lucide-react'
+import { ChevronDown, History } from 'lucide-react'
 import Breadcrumbs from './breadcrumbs'
 import DocumentReader from './document-reader'
 import PrintButton from './print-button'
@@ -17,11 +17,14 @@ export default function RegulationDetail({ document, login, past }: { document: 
     </div>}
     <div className="heading document-heading">
       <h1>{document.title}</h1>
-      <div className="actions">
-        {!past && <a className="button" href={`${href}/history`}><History size={16} />変更履歴</a>}
-        <PrintButton />
-        {login && !past && <EditLink id={document.id} login={login} />}
-      </div>
+      <details className="actions detail-actions">
+        <summary className="button">操作<ChevronDown size={16} aria-hidden="true" /></summary>
+        <div className="detail-actions-panel">
+          {!past && <a className="detail-action" href={`${href}/history`}><History size={16} aria-hidden="true" />変更履歴</a>}
+          <PrintButton />
+          {login && !past && <EditLink id={document.id} login={login} />}
+        </div>
+      </details>
     </div>
     <dl className="document-meta">
       <div><dt>規程ID</dt><dd>{document.id}</dd></div>

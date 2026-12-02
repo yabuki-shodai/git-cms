@@ -1,5 +1,6 @@
 'use client'
 import { useSyncExternalStore } from 'react'
+import { Pencil } from 'lucide-react'
 import { draftKey, draftUrl } from '@/lib/regulation-urls'
 
 function subscribe(update: () => void) {
@@ -46,5 +47,5 @@ export function EditLink({ id, login }: { id: string; login: string }) {
       if (typeof base === 'string' && typeof branch === 'string') href = draftUrl(id, 'edit', base, branch)
     } catch { /* Ignore stale browser data. */ }
   }
-  return <a className="button primary" href={href}>改定案を作成</a>
+  return <a className="detail-action" href={href}><Pencil size={16} aria-hidden="true" />改定案を作成</a>
 }

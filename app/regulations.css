@@ -80,6 +80,13 @@ select, .form input, textarea { border: 1px solid var(--line); border-radius: va
 .draft-row { min-height: 68px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 15px; }
 .draft-row + .draft-row { border-top: 1px solid var(--line); }
 .document-heading { margin-bottom: 10px; }
+.detail-actions { position: relative; flex: none; margin-inline-start: auto; }
+.detail-actions summary { list-style: none; cursor: pointer; }
+.detail-actions summary::-webkit-details-marker { display: none; }
+.detail-actions[open] summary { background: #eff2f6; }
+.detail-actions-panel { position: absolute; z-index: 10; top: calc(100% + 6px); right: 0; min-width: 176px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.detail-action { display: flex; width: 100%; min-height: 38px; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 4px; color: var(--navy); font-size: .875rem; text-align: start; white-space: nowrap; }
+.detail-action:hover { background: #eff2f6; }
 .document-meta { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 22px; font-size: .875rem; }
 .document-meta div { display: flex; gap: 7px; align-items: baseline; }
 .document-meta dt { color: var(--muted); }
