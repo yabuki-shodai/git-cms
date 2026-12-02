@@ -1,11 +1,10 @@
 'use client'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import { diffLines } from 'diff'
-import { ArrowLeft, BookOpen, ChevronRight, FileText, GitBranch, GitPullRequest, History, ListFilter, LogOut, Pencil, Plus, Printer, Search, X } from 'lucide-react'
+import DocumentReader from './document-reader'
+import { Comparison } from './regulation-comparison'
+import { BookOpen, Check, ChevronRight, ExternalLink, History, LogOut, Pencil, Plus, Printer, Search, X } from 'lucide-react'
 import type { Draft, Fields, Regulation, Version } from '@/lib/model'
 
 const Editor = dynamic(() => import('./editor'), { ssr: false, loading: () => <p className="panel">エディターを読み込み中…</p> })
@@ -14,16 +13,32 @@ type Saved = Draft & { before: string | null; markdown: string }
 type Screen = 'list' | 'detail' | 'edit' | 'diff' | 'history'
 type Resume = { base: string; branch: string }
 const cacheKey = (login: string, id: string) => `regulations-draft:${login}:${id}`
-const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeZone: 'Asia/Tokyo' })
+const dateFormat = new Intl.DateTimeFormat('ja-JP', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tokyo' })
 const normalize = (text: string) => text.normalize('NFKC').toLocaleLowerCase('ja')
 class SessionExpired extends Error {}
+class RequestFailed extends Error {
+  constructor(message: string, readonly status: number) { super(message) }
+}
+const fieldLabels = { title: '規程名', department: '主管部門', category: 'カテゴリ', body: '規程本文' } as const
+type EditableField = keyof typeof fieldLabels
+const snapshot = (fields: Fields) => JSON.stringify([fields.title.trim(), fields.department.trim(), fields.category.trim(), fields.body.trim()])
+const display = (value: string) => value.trim() || '未設定'
+function versionSummary(message: string) {
+  const summary = message.split('\n')[0].replace(/^REG-[0-9]+\s+/, '').trim()
+  if (/^Create REG-[0-9]+\.md$/i.test(summary)) return '規程を作成'
+  if (/^Update REG-[0-9]+\.md$/i.test(summary)) return '規程を更新'
+  return summary || '規程を更新'
+}
+function versionDate(date: string) {
+  return date && Number.isFinite(Date.parse(date)) ? dateFormat.format(new Date(date)) : '日時不明'
+}
 async function api<T>(query = '', payload?: object): Promise<T> {
   const response = await fetch('/api/regulations' + query, payload ? {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload)
   } : { cache: 'no-store' })
   const data = await response.json()
   if (response.status === 401) throw new SessionExpired(data.error)
-  if (!response.ok) throw new Error(data.error)
+  if (!response.ok) throw new RequestFailed(data.error, response.status)
   return data
 }
 
@@ -45,6 +60,34 @@ export default function Workspace() {
   const [reason, setReason] = useState('')
   const [pr, setPr] = useState('')
   const [draftIds, setDraftIds] = useState<string[]>([])
+  const [savedSnapshot, setSavedSnapshot] = useState('')
+  const [saveState, setSaveState] = useState<'initial' | 'saving' | 'saved' | 'failed'>('initial')
+  const [invalidFields, setInvalidFields] = useState<EditableField[]>([])
+  const [pastDate, setPastDate] = useState('')
+  const [editFromDetail, setEditFromDetail] = useState(false)
+  const confirm = useRef<HTMLDialogElement>(null)
+  const afterConfirm = useRef<(() => void) | null>(null)
+  const logoutConfirmed = useRef(false)
+  const dirty = screen === 'edit' && Boolean(fields && snapshot(fields) !== savedSnapshot)
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      if (logoutConfirmed.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  function confirmLeave(leave: () => void) {
+    if (busy) return
+    if (!dirty) { leave(); return }
+    afterConfirm.current = leave
+    confirm.current?.showModal()
+  }
+
 
   const reportError = useCallback((error: unknown) => {
     if (error instanceof SessionExpired) router.replace('/login?error=expired')
@@ -79,14 +122,17 @@ export default function Workspace() {
     const haystack = normalize([doc.id, doc.title, doc.body, doc.department, doc.category].join(' '))
     return (!category || category === doc.category) && normalize(query).trim().split(/\s+/).every(term => haystack.includes(term))
   })
-  const diff = useMemo(() => draft ? diffLines(draft.before ?? '', draft.markdown) : [], [draft])
-  const addedLines = diff.reduce((sum, part) => part.added ? sum + (part.count ?? 0) : sum, 0)
-  const removedLines = diff.reduce((sum, part) => part.removed ? sum + (part.count ?? 0) : sum, 0)
-  const changed = addedLines > 0 || removedLines > 0
+  const changed = Boolean(draft && draft.before !== draft.markdown)
+  const filtersApplied = Boolean(query || category)
+  const documentTitle = screen === 'history' ? '変更履歴' : screen === 'diff' ? '新旧差分' : screen === 'edit'
+    ? catalog?.documents.some(doc => doc.id === fields?.id) ? '規程を編集' : '規程を作成'
+    : screen === 'detail' ? active?.title : section === 'drafts' ? '保存した改定案' : '規程一覧'
+
   function navigate(next: Screen) {
     setError('')
     setScreen(next)
     window.scrollTo(0, 0)
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true }))
   }
   function toList() {
     navigate('list')
@@ -100,6 +146,10 @@ export default function Workspace() {
     const record = (doc || resumeId) ? localStorage.getItem(key) : null
     const openEditor = (fields: Fields, base: string, draft?: Saved) => {
       setFields(fields)
+      setSavedSnapshot(snapshot(fields))
+      setSaveState(draft ? 'saved' : 'initial')
+      setInvalidFields([])
+      setEditFromDetail(screen === 'detail')
       setBase(base)
       setDraft(draft)
       setPr('')
@@ -126,16 +176,44 @@ export default function Workspace() {
       }
     })
   }
+  function updateField(key: EditableField, value: string) {
+    setFields(current => current && { ...current, [key]: value })
+    setInvalidFields(current => value.trim() && current.includes(key) ? current.filter(field => field !== key) : current)
+  }
+  function leaveEditor() {
+    confirmLeave(() => {
+      if (editFromDetail && active) navigate('detail')
+      else { navigate('list'); load() }
+    })
+  }
   function persist(openDiff: boolean) {
-    if (!fields || !catalog) return
+    if (!fields || !catalog || busy) return
+    const invalid = (Object.keys(fieldLabels) as EditableField[]).filter(key => !fields[key].trim())
+    setInvalidFields(invalid)
+    if (invalid.length) {
+      setSaveState('failed')
+      requestAnimationFrame(() => document.getElementById(`regulation-${invalid[0]}`)?.focus())
+      return
+    }
+    setSaveState('saving')
     void action(async () => {
-      const saved = await api<Saved>('', { action: 'save', fields, base, draft: draft?.branch ? draft : undefined })
-      setDraft(saved.before !== saved.markdown || openDiff || draft ? saved : undefined)
-      if (saved.before !== saved.markdown) {
-        localStorage.setItem(cacheKey(catalog.login, fields.id), JSON.stringify({ base, branch: saved.branch }))
-        setDraftIds(ids => ids.includes(fields.id) ? ids : [...ids, fields.id])
+      try {
+        const saved = await api<Saved>('', { action: 'save', fields, base, draft: draft?.branch ? draft : undefined })
+        setDraft(saved.before !== saved.markdown || openDiff || draft ? saved : undefined)
+        if (saved.before !== saved.markdown) {
+          localStorage.setItem(cacheKey(catalog.login, fields.id), JSON.stringify({ base, branch: saved.branch }))
+          setDraftIds(ids => ids.includes(fields.id) ? ids : [...ids, fields.id])
+        }
+        setSavedSnapshot(snapshot(fields))
+        setSaveState('saved')
+        if (openDiff) navigate('diff')
+      } catch (error) {
+        setSaveState('failed')
+        if (error instanceof RequestFailed && error.status === 409) {
+          throw new Error(`${error.message} 入力内容はこの画面に残っています。`)
+        }
+        throw error
       }
-      if (openDiff) navigate('diff')
     })
   }
   function showHistory() {
@@ -150,6 +228,7 @@ export default function Workspace() {
     void action(async () => {
       setActive(await api<Regulation>(`?id=${active.id}&sha=${version.sha}`))
       setPast(version.sha)
+      setPastDate(version.date)
       navigate('detail')
     })
   }
@@ -162,116 +241,191 @@ export default function Workspace() {
   }
   return <>
     <header className="masthead"><div className="masthead-inner">
-      <button className="brand" onClick={toList}><span className="brand-mark"><BookOpen size={20} /></span>規程管理</button>
+      <button className="brand" onClick={() => confirmLeave(toList)}><BookOpen size={21} />規程管理</button>
       <div className="account">
-        {catalog && <span className="environment"><GitBranch size={15} />{catalog.login}</span>}
-        <form method="post" action="/api/auth/logout"><button type="submit"><LogOut size={16} />ログアウト</button></form>
+        {catalog && <span className="account-name" title={catalog.login}>{catalog.login}</span>}
+        <form method="post" action="/api/auth/logout" onSubmit={event => {
+          if (dirty || busy) {
+            event.preventDefault()
+            const form = event.currentTarget
+            confirmLeave(() => {
+              logoutConfirmed.current = true
+              form.submit()
+            })
+          }
+        }}><button type="submit" className="text-button"><LogOut size={16} />ログアウト</button></form>
       </div>
     </div></header>
-    <div className="workspace-shell">
-      <aside className="sidebar">
-        <nav aria-label="規程管理">
-          <button aria-current={section === 'documents' ? 'page' : undefined} onClick={toList}>
-            <BookOpen size={18} /><span>規程一覧</span>{catalog && <small>{catalog.documents.length}</small>}
-          </button>
-          {catalog?.canWrite && <button aria-current={section === 'drafts' ? 'page' : undefined} onClick={() => {
-            setSection('drafts')
-            navigate('list')
-          }}><GitBranch size={18} /><span>保存した改定案</span><small>{draftIds.length}</small></button>}
-        </nav>
-      </aside>
-      <main className="container">
-      {error && <div role="alert" className="notice error">{error} {screen === 'list' && <button className="link" onClick={load}>再読み込み</button>}</div>}
+    <main className={`container screen-${screen}`}>
+      {screen !== 'list' && <nav className="breadcrumbs" aria-label="パンくずリスト">
+        <button className="text-button" onClick={() => confirmLeave(toList)}>規程一覧</button>
+        <ChevronRight size={14} aria-hidden="true" />
+        {screen === 'detail' && past ? <><button className="text-button" onClick={() => navigate('history')}>変更履歴</button><ChevronRight size={14} aria-hidden="true" /></> : null}
+        <span aria-current="page">{screen === 'detail' ? past ? '過去版' : active?.id : documentTitle}</span>
+      </nav>}
+      {error && <div role="alert" className="notice error">{error}{screen === 'list' && <button className="text-button" onClick={load}>再読み込み</button>}</div>}
+
       {screen === 'list' && section === 'documents' && <>
-        <div className="heading"><div><h1>規程一覧</h1><p>規程名・本文から探す</p></div>
-          {catalog?.canWrite && <button className="primary" disabled={busy} onClick={() => edit()}><Plus size={18} />規程を作成</button>}
+        <div className="heading">
+          <h1 tabIndex={-1}>規程一覧</h1>
+          {catalog?.canWrite && <button className="button primary" disabled={busy} onClick={() => edit()}><Plus size={18} />規程を作成</button>}
         </div>
-        <section className="catalog-panel" aria-label="規程の検索結果">
-          <div className="filters">
-            <div className="search"><Search size={19} /><input type="search" aria-label="規程を検索" placeholder="規程名、本文、規程 ID" value={query} onChange={e => setQuery(e.target.value)} />
-              {query && <button className="icon-button" aria-label="検索をクリア" onClick={() => setQuery('')}><X size={17} /></button>}
-            </div>
-            <div className="category-filter"><ListFilter size={17} /><select aria-label="カテゴリ" value={category} onChange={e => setCategory(e.target.value)}>
-              <option value="">すべてのカテゴリ</option>{categories.map(item => <option key={item}>{item}</option>)}
-            </select></div>
+        <div className="filters">
+          <div className="search">
+            <Search size={18} aria-hidden="true" />
+            <input type="search" aria-label="規程を検索" placeholder="規程名・本文・規程 ID で検索" value={query} onChange={event => setQuery(event.target.value)} />
+            {query && <button className="icon-button" aria-label="検索欄をクリア" onClick={() => setQuery('')}><X size={17} /></button>}
           </div>
-          <p className="count" role="status">{catalog ? `${visible?.length} 件${visible?.length !== catalog.documents.length ? ` / 全 ${catalog.documents.length} 件` : ''}` : error ? '' : '読み込み中…'}</p>
-          {catalog && <div className="table">
-            <div className="table-head" aria-hidden="true"><span>規程名</span><span>主管部門</span><span>カテゴリ</span><span /></div>
-            {visible?.map(doc => <button className="row" key={doc.id} onClick={() => { setActive(doc); setPast(''); navigate('detail') }}>
-              <span className="row-title"><span className="file-icon"><FileText size={19} /></span><span><small>{doc.id}</small><strong>{doc.title}</strong></span></span>
-              <span className="department">{doc.department || '未設定'}</span><span className="row-category">{doc.category && <span className="tag">{doc.category}</span>}</span>
-              <ChevronRight className="row-chevron" size={17} aria-hidden="true" />
-            </button>)}
-            {!visible?.length && <div className="empty">
-              <p>{query || category ? '条件に一致する規程がありません。' : '規程がありません。'}</p>
-              {(query || category) && <button className="link" onClick={() => { setQuery(''); setCategory('') }}>絞り込みを解除</button>}
-            </div>}
-          </div>}
-        </section>
+          <select aria-label="カテゴリ" value={category} onChange={event => setCategory(event.target.value)}>
+            <option value="">すべてのカテゴリ</option>{categories.map(item => <option key={item}>{item}</option>)}
+          </select>
+        </div>
+        <div className="list-toolbar">
+          <div className="results">
+            <span role="status">{catalog ? `${visible?.length ?? 0} 件${filtersApplied ? ` / 全 ${catalog.documents.length} 件` : ''}` : error ? '' : '読み込み中…'}</span>
+            {filtersApplied && <button className="text-button" onClick={() => { setQuery(''); setCategory('') }}>条件をクリア</button>}
+          </div>
+          {catalog?.canWrite && <button className="text-button" onClick={() => { setSection('drafts'); navigate('list') }}>保存した改定案（{draftIds.length}）</button>}
+        </div>
+        <div className="panel catalog-panel" aria-busy={!catalog && !error}>
+          {catalog && visible?.length ? <table className="catalog-table" aria-label="規程一覧">
+            <colgroup><col className="name-column" /><col /><col /><col className="open-column" /></colgroup>
+            <thead><tr><th scope="col">規程名</th><th scope="col">主管部門</th><th scope="col">カテゴリ</th><th scope="col"><span className="sr-only">詳細</span></th></tr></thead>
+            <tbody>{visible.map(doc => <tr key={doc.id}>
+              <td>
+                <button className="row-open" onClick={() => { setActive(doc); setPast(''); navigate('detail') }}>
+                  <strong>{doc.title}</strong>{doc.title.trim() !== doc.id && <small>{doc.id}</small>}
+                </button>
+              </td>
+              <td>{display(doc.department)}</td>
+              <td><span className="category-value">{display(doc.category)}</span></td>
+              <td><ChevronRight size={17} aria-hidden="true" /></td>
+            </tr>)}</tbody>
+          </table> : catalog ? <div className="empty">
+            <p>{filtersApplied ? '条件に一致する規程がありません。' : '規程がありません。'}</p>
+          </div> : !error && <div className="skeleton" aria-hidden="true">{[0, 1, 2, 3].map(row => <div key={row}><span /><span /><span /></div>)}</div>}
+        </div>
       </>}
+
       {screen === 'list' && section === 'drafts' && <>
-        <div className="heading"><div><h1>保存した改定案</h1><p>このブラウザで保存した改定案を再開できます。</p></div></div>
-        <section className="panel draft-list">
+        <nav className="breadcrumbs" aria-label="パンくずリスト"><button className="text-button" onClick={toList}>規程一覧</button><ChevronRight size={14} aria-hidden="true" /><span aria-current="page">保存した改定案</span></nav>
+        <div className="heading"><h1 tabIndex={-1}>保存した改定案</h1></div>
+        <section className="panel">
           {draftIds.map(id => <div key={id} className="draft-row">
-            <button className="draft-link" disabled={busy} onClick={() => edit(catalog?.documents.find(doc => doc.id === id), id)}>
-              <span className="file-icon"><GitBranch size={18} /></span><span><small>{id}</small><strong>{catalog?.documents.find(doc => doc.id === id)?.title || '新規規程'}</strong></span>
-            </button>
-            <button className="link subtle" aria-label={`${id} を一覧から外す`} onClick={() => {
-              if (!catalog) return
-              localStorage.removeItem(cacheKey(catalog.login, id)); setDraftIds(ids => ids.filter(item => item !== id))
-            }}>一覧から外す</button>
+            <div><strong>{catalog?.documents.find(doc => doc.id === id)?.title || '新規規程'}</strong><small>{id}</small></div>
+            <div className="actions">
+              <button className="text-button" aria-label={`${id} を一覧から外す`} onClick={() => {
+                if (!catalog) return
+                localStorage.removeItem(cacheKey(catalog.login, id))
+                setDraftIds(ids => ids.filter(item => item !== id))
+              }}>一覧から外す</button>
+              <button className="button" disabled={busy} onClick={() => edit(catalog?.documents.find(doc => doc.id === id), id)}>編集を再開</button>
+            </div>
           </div>)}
           {!draftIds.length && <p className="empty">保存した改定案はありません。</p>}
         </section>
       </>}
-      {screen !== 'list' && <button className="back" onClick={() => {
-        if (screen === 'diff') navigate('edit')
-        else if (screen === 'detail' && past) navigate('history')
-        else if (section === 'drafts') { navigate('list'); load() }
-        else toList()
-      }}><ArrowLeft size={16} />{screen === 'diff' ? '編集に戻る' : screen === 'detail' && past ? '変更履歴に戻る' : section === 'drafts' ? '保存した改定案' : '規程一覧'}</button>}
+
       {screen === 'detail' && active && <>
-        <div className="heading"><div><div className="kicker">{active.id}{past && ` · 過去版 ${past.slice(0, 7)}`}</div><h1>{active.title}</h1>{(active.department || active.category) && <p className="document-meta">{active.department}{active.category && <span className="tag">{active.category}</span>}</p>}</div>
-          <div className="actions"><button onClick={() => window.print()}><Printer size={17} />PDF 出力</button>
-            {!past && <><button onClick={showHistory} disabled={busy}><History size={17} />変更履歴</button>{catalog?.canWrite && <button className="primary" disabled={busy} onClick={() => edit(active)}><Pencil size={16} />改定案を作成</button>}</>}
-          </div></div>
-        <article className="document panel"><Markdown remarkPlugins={[remarkGfm]}>{active.body}</Markdown></article>
-      </>}
-      {screen === 'edit' && fields && <>
-        <div className="heading"><div><div className="kicker">{fields.id}</div><h1>規程の編集</h1></div></div>
-        <div className="panel form"><label>規程名<input value={fields.title} onChange={e => setFields({ ...fields, title: e.target.value })} /></label>
-          <label>主管部門<input value={fields.department} onChange={e => setFields({ ...fields, department: e.target.value })} /></label>
-          <label>カテゴリ<input value={fields.category} onChange={e => setFields({ ...fields, category: e.target.value })} /></label></div>
-        <h2 className="section-title">規程本文</h2>
-        <Editor value={fields.body} onChange={body => setFields(current => current && { ...current, body })} />
-        <div className="action-bar"><span role="status">{busy ? '保存中…' : draft ? `下書き保存済み · ${draft.sha.slice(0, 7)}` : ''}</span>
-          <div className="actions"><button disabled={busy} onClick={() => persist(false)}>一時保存</button>
-            <button className="primary" disabled={busy} onClick={() => persist(true)}>差分を確認</button></div></div>
-      </>}
-      {screen === 'diff' && fields && draft && <>
-        <div className="heading"><div><div className="kicker">{fields.id}</div><h1>改定差分</h1><p>{fields.title}</p></div></div>
-        {changed && <div className="diff-summary" aria-label="変更行数"><span className="addition">+{addedLines} 行追加</span><span className="deletion">−{removedLines} 行削除</span></div>}
-        <div className="diff panel">{changed ? diff.flatMap((part, index) => part.value.replace(/\n$/, '').split('\n').map((line, row) =>
-          <div key={`${index}-${row}`} className={part.added ? 'addition' : part.removed ? 'deletion' : ''}>
-            <span>{part.added ? '+' : part.removed ? '−' : '\u00a0'}</span>{line || '\u00a0'}
-          </div>)) : <p className="empty">変更はありません。</p>}</div>
-        {changed && <div className="panel submission">
-          {catalog?.canWrite && <>
-            <label>改定理由<textarea value={reason} onChange={e => setReason(e.target.value)} rows={3} /></label>
-            <div className="action-bar"><span role="status">{pr && <a href={pr} target="_blank" rel="noreferrer">GitHub で Pull Request を開く</a>}</span>
-              <button className="primary" onClick={submit} disabled={busy || !!pr}><GitPullRequest size={17} />改定申請</button></div>
-          </>}
+        {past && <div className="notice past-notice" role="status">
+          <div><strong>過去版を表示しています</strong><span>{versionDate(pastDate)}</span></div>
+          <button className="button" onClick={() => {
+            const current = catalog?.documents.find(doc => doc.id === active.id)
+            if (current) { setActive(current); setPast(''); navigate('detail') }
+            else toList()
+          }}>現行版を表示</button>
         </div>}
+        <div className="heading document-heading">
+          <h1 tabIndex={-1}>{active.title}</h1>
+          <div className="actions">
+            {!past && <button className="button" onClick={showHistory} disabled={busy}><History size={16} />変更履歴</button>}
+            <button className="button" onClick={() => window.print()}><Printer size={16} />PDF 出力</button>
+            {!past && catalog?.canWrite && <button className="button primary" disabled={busy} onClick={() => edit(active)}><Pencil size={16} />改定案を作成</button>}
+          </div>
+        </div>
+        <dl className="document-meta">
+          <div><dt>規程ID</dt><dd>{active.id}</dd></div>
+          <div><dt>主管部門</dt><dd>{display(active.department)}</dd></div>
+          <div><dt>カテゴリ</dt><dd>{display(active.category)}</dd></div>
+          {past && <div><dt>版</dt><dd>過去版（{versionDate(pastDate)}）</dd></div>}
+        </dl>
+        <DocumentReader key={`${active.id}:${past}`} body={active.body} title={active.title} />
       </>}
+
+      {screen === 'edit' && fields && <>
+        <div className="heading"><h1 tabIndex={-1}>{documentTitle}</h1></div>
+        <section aria-labelledby="metadata-label" className="panel edit-metadata">
+          <h2 id="metadata-label">基本情報</h2>
+          <div className="form">
+            <label htmlFor="regulation-id">規程ID<input id="regulation-id" value={fields.id} readOnly /></label>
+            {(['title', 'department', 'category'] as const).map(key => <label key={key} htmlFor={`regulation-${key}`}>
+              {fieldLabels[key]}
+              <input id={`regulation-${key}`} value={fields[key]} disabled={busy} required
+                aria-invalid={invalidFields.includes(key) || undefined}
+                aria-describedby={invalidFields.includes(key) ? `${key}-error` : undefined}
+                onChange={event => updateField(key, event.target.value)} />
+              {invalidFields.includes(key) && <span className="field-error" id={`${key}-error`}>{fieldLabels[key]}を入力してください。</span>}
+            </label>)}
+          </div>
+        </section>
+        <h2 className="section-title" id="body-label">規程本文</h2>
+        {invalidFields.includes('body') && <p className="field-error" id="body-error">規程本文を入力してください。</p>}
+        <Editor key={fields.id} value={fields.body} disabled={busy} onChange={body => updateField('body', body)} invalid={invalidFields.includes('body')} />
+        <div className="action-bar edit-actions">
+          <span className={saveState === 'failed' ? 'field-error' : undefined} role="status">
+            {saveState === 'saving' ? '保存中…' : saveState === 'failed' ? '保存できませんでした' : dirty ? '未保存の変更があります' : saveState === 'saved' ? <><Check size={16} />一時保存しました</> : '未保存'}
+          </span>
+          <div className="actions">
+            <button className="button" disabled={busy} onClick={leaveEditor}>キャンセル</button>
+            <button className="button" disabled={busy} onClick={() => persist(false)}>一時保存</button>
+            <button className="button primary" disabled={busy} onClick={() => persist(true)}>差分を確認</button>
+          </div>
+        </div>
+      </>}
+
+      {screen === 'diff' && fields && draft && <>
+        <div className="heading"><div><h1 tabIndex={-1}>新旧差分</h1><p>{fields.title} <span className="quiet">{fields.id}</span></p></div></div>
+        {changed ? <Comparison id={fields.id} before={draft.before} after={draft.markdown} /> : <p className="panel empty">変更はありません。</p>}
+        <section className="panel submission" aria-label="改定申請">
+          {changed && !pr && <label htmlFor="revision-reason">改定理由 <span className="quiet">任意</span>
+            <textarea id="revision-reason" value={reason} disabled={busy} onChange={event => setReason(event.target.value)} rows={3} />
+          </label>}
+          {pr ? <p className="submission-result" role="status"><Check size={17} />改定申請を作成しました。</p> :
+            changed && <p className="quiet">申請すると、GitHub に確認用の Pull Request が作成されます。</p>}
+          <div className="action-bar">
+            <button className="button" disabled={busy} onClick={() => navigate('edit')}>編集に戻る</button>
+            {pr ? <a className="button primary" href={pr} target="_blank" rel="noreferrer">GitHub で改定申請を開く<ExternalLink size={15} /></a> :
+              <button className="button primary" onClick={submit} disabled={busy || !changed || !catalog?.canWrite}>{busy ? '申請中…' : '改定を申請'}</button>}
+          </div>
+        </section>
+      </>}
+
       {screen === 'history' && active && <>
-        <div className="heading"><div><div className="kicker">{active.id}</div><h1>変更履歴</h1><p>{active.title}</p></div></div>
-        <div className="panel history">{versions.map(version => <button key={version.sha} disabled={busy} onClick={() => openVersion(version)}>
-          <History size={18} /><span><strong>{version.message.split('\n')[0]}</strong><small>{version.author}　{version.sha.slice(0, 7)}</small></span>
-          <time dateTime={version.date}>{version.date && dateFormat.format(new Date(version.date))}</time></button>)}
-          {!versions.length && <p className="empty">変更履歴はありません。</p>}</div>
+        <div className="heading"><div><h1 tabIndex={-1}>変更履歴</h1><p>{active.title} <span className="quiet">{active.id}</span></p></div></div>
+        <div className="panel history-panel">
+          {versions.length ? <table className="history-table" aria-label="変更履歴">
+            <thead><tr><th scope="col">変更概要</th><th scope="col">変更者</th><th scope="col">変更日時（日本時間）</th><th scope="col"><span className="sr-only">操作</span></th></tr></thead>
+            <tbody>{[...versions].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)).map(version => <tr key={version.sha}>
+              <td><strong>{versionSummary(version.message)}</strong></td>
+              <td>{display(version.author)}</td>
+              <td><time dateTime={version.date || undefined}>{versionDate(version.date)}</time></td>
+              <td><button className="button" disabled={busy} onClick={() => openVersion(version)} aria-label={`${versionDate(version.date)} の版を閲覧`}>過去版を閲覧</button></td>
+            </tr>)}</tbody>
+          </table> : <p className="empty">変更履歴はありません。</p>}
+        </div>
       </>}
-      </main>
-    </div>
+    </main>
+    <dialog ref={confirm} className="confirm-dialog" aria-labelledby="discard-title" onClose={() => { afterConfirm.current = null }}>
+      <h2 id="discard-title">未保存の変更を破棄しますか？</h2>
+      <p>一時保存していない入力内容が失われます。</p>
+      <div className="actions">
+        <button className="button" onClick={() => confirm.current?.close()}>編集を続ける</button>
+        <button className="button danger" onClick={() => {
+          const leave = afterConfirm.current
+          confirm.current?.close()
+          leave?.()
+        }}>変更を破棄して離れる</button>
+      </div>
+    </dialog>
   </>
 }

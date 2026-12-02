@@ -16,7 +16,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
       <div className="brand-mark"><BookOpen size={20} /></div>
       <h1>規程管理</h1>
       {message && <p role="alert" className="notice error">{message}</p>}
-      <a className="primary" href="/api/auth/github">GitHub でログイン</a>
+      <a className="button primary" href="/api/auth/github">GitHub でログイン</a>
     </section>
   </main>
 }
