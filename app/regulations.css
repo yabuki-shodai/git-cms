@@ -81,7 +81,7 @@ select, .form input, textarea { border: 1px solid var(--line); border-radius: va
 .draft-row + .draft-row { border-top: 1px solid var(--line); }
 .document-heading { margin-bottom: 10px; }
 .detail-actions { position: relative; flex: none; margin-inline-start: auto; }
-.detail-actions summary { list-style: none; cursor: pointer; }
+.detail-actions summary { width: 40px; padding: 0; list-style: none; cursor: pointer; }
 .detail-actions summary::-webkit-details-marker { display: none; }
 .detail-actions[open] summary { background: #eff2f6; }
 .detail-actions-panel { position: absolute; z-index: 10; top: calc(100% + 6px); right: 0; min-width: 176px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
