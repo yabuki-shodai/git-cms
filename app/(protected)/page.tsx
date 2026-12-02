@@ -36,8 +36,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
         <thead><tr><th scope="col">規程名</th><th scope="col">主管部門</th><th scope="col">カテゴリ</th><th scope="col"><span className="sr-only">詳細</span></th></tr></thead>
         <tbody>{visible.map(doc => <tr key={doc.id}>
           <td><a href={regulationUrl(doc.id)} className="row-open"><strong>{doc.title}</strong>{doc.title.trim() !== doc.id && <small>{doc.id}</small>}</a></td>
-          <td>{doc.department.trim() || '未設定'}</td>
-          <td><span className="category-value">{doc.category.trim() || '未設定'}</span></td>
+          <td className={doc.department.trim() ? undefined : "quiet"}>{doc.department.trim() || '未設定'}</td>
+          <td><span className={doc.category.trim() ? "category-value" : "quiet"}>{doc.category.trim() || '未設定'}</span></td>
           <td><ChevronRight size={17} aria-hidden="true" /></td>
         </tr>)}</tbody>
       </table> : <p className="empty">{filtered ? '条件に一致する規程がありません。' : '規程がありません。'}</p>}
