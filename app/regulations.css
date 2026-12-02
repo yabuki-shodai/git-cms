@@ -93,11 +93,11 @@ select, .form input, textarea { border: 1px solid var(--line); border-radius: va
 .document-meta div { display: flex; gap: 7px; align-items: baseline; }
 .document-meta dt { color: var(--muted); }
 .reader { display: grid; grid-template-columns: minmax(0, 1fr); }
-.reader.with-contents { grid-template-columns: minmax(140px, 196px) minmax(0, 1fr); gap: clamp(16px, 3vw, 32px); }
-.contents { position: sticky; top: 18px; max-height: calc(100dvh - 36px); overflow: auto; align-self: start; border-inline-start: 1px solid var(--line); padding: 0 8px 0 12px; }
-.contents p { font-weight: 700; margin-bottom: 6px; }
-.contents a { display: block; width: fit-content; padding: 4px 2px; line-height: 1.4; color: var(--navy); font-size: .875rem; overflow-wrap: anywhere; }
-.contents a:hover { text-decoration: underline; }
+.reader.reader-with-toc { grid-template-columns: minmax(140px, 196px) minmax(0, 1fr); gap: clamp(16px, 3vw, 32px); }
+.document-toc { display: block; position: sticky; top: 18px; max-height: calc(100dvh - 36px); overflow: auto; align-self: start; border-inline-start: 1px solid var(--line); padding: 0 8px 0 12px; }
+.document-toc p { font-weight: 700; margin-bottom: 6px; }
+.document-toc a { display: block; width: fit-content; padding: 4px 2px; line-height: 1.4; color: var(--navy); font-size: .875rem; overflow-wrap: anywhere; }
+.document-toc a:hover { text-decoration: underline; }
 .document { width: 100%; max-width: 82ch; padding: clamp(18px, 4vw, 48px); min-width: 0; font: 1rem/1.85 "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif; overflow-wrap: anywhere; }
 .document :is(h1,h2,h3,h4,h5,h6) { scroll-margin-top: 20px; font-weight: 700; margin: 1.4em 0 .45em; }
 .document :is(h1,h2) { font-size: 1.2rem; line-height: 1.5; }
@@ -195,16 +195,16 @@ select, .form input, textarea { border: 1px solid var(--line); border-radius: va
   .catalog-table :is(th,td) { padding-inline: 7px; }
   .catalog-table td:last-child svg { width: 13px; }
   .history-table { min-width: 550px; }
-  .reader.with-contents { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .contents { position: static; max-height: 210px; }
+  .reader.reader-with-toc { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .document-toc { position: static; max-height: 210px; }
   .edit-actions { position: static; }
 }
 @media print {
   @page { margin: 16mm; }
   body { background: white; }
-  .masthead, .breadcrumbs, .actions, .contents, .notice, .confirm-dialog { display: none !important; }
+  .masthead, .breadcrumbs, .actions, .document-toc, .notice, .confirm-dialog { display: none !important; }
   .container { width: 100%; max-width: none; padding: 0; }
-  .reader.with-contents { display: block; }
+  .reader.reader-with-toc { display: block; }
   .document-meta { border: 0; padding: 0; }
   .document { border: 0; padding: 0; max-width: none; font-size: 11pt; }
   .document :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; }

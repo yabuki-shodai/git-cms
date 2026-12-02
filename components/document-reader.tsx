@@ -24,8 +24,8 @@ export default function DocumentReader({ body, title }: { body: string; title: s
   }, [content])
 
   const firstLevel = Math.min(...headings.map(heading => heading.level))
-  return <div className={headings.length ? 'reader with-contents' : 'reader'}>
-    {headings.length > 0 && <nav className="contents" aria-label="目次">
+  return <div className={headings.length ? 'reader reader-with-toc' : 'reader'}>
+    {headings.length > 0 && <nav className="document-toc" aria-label="目次">
       <p>目次</p>
       <ol>{headings.map(heading => <li key={heading.id} style={{ paddingInlineStart: Math.min(3, heading.level - firstLevel) * 12 }}>
         <a href={`#${heading.id}`} onClick={event => {
