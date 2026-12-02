@@ -78,6 +78,10 @@ export async function regulations(github: Octokit) {
     const markdown = await raw(path, sha)
     return { sha, document: markdown === null ? null : parse(id, markdown) }
   }
+  function githubHistoryUrl(id: string) {
+    const path = [target.owner, target.repo, 'commits', ...branch.split('/'), ...pathFor(id).split('/')]
+    return 'https://github.com/' + path.map(encodeURIComponent).join('/')
+  }
   async function history(id: string): Promise<Version[]> {
     const path = pathFor(id)
     const { sha } = await snapshot()
@@ -177,5 +181,5 @@ export async function regulations(github: Octokit) {
     if (before !== markdown) await unchanged(path, base, current.sha)
     return { fields: parse(id, markdown), draft: { branch: ref, sha, before, markdown } }
   }
-  return { canWrite, current, list, history, historical, version, save, submit, resume }
+  return { canWrite, current, list, githubHistoryUrl, history, version, save, submit, resume }
 }

@@ -57,14 +57,14 @@ select, .form input, textarea { border: 1px solid var(--line); border-radius: va
 .list-toolbar, .results { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
 .list-toolbar { justify-content: space-between; margin: 10px 0 5px; min-height: 32px; }
 .results { color: var(--muted); font-size: .875rem; }
-.catalog-table, .history-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.catalog-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .catalog-table .name-column { width: 58%; }
 .catalog-table .open-column { width: 44px; }
-:is(.catalog-table, .history-table) :is(th, td) { padding: 10px 15px; text-align: left; overflow-wrap: anywhere; }
-:is(.catalog-table, .history-table) th { background: #f1f3f6; color: var(--muted); font-size: .875rem; font-weight: 650; }
-:is(.catalog-table, .history-table) th:first-child { border-start-start-radius: var(--radius); }
-:is(.catalog-table, .history-table) th:last-child { border-start-end-radius: var(--radius); }
-:is(.catalog-table, .history-table) td { border-top: 1px solid var(--line); font-size: .875rem; }
+.catalog-table :is(th, td) { padding: 10px 15px; text-align: left; overflow-wrap: anywhere; }
+.catalog-table th { background: #f1f3f6; color: var(--muted); font-size: .875rem; font-weight: 650; }
+.catalog-table th:first-child { border-start-start-radius: var(--radius); }
+.catalog-table th:last-child { border-start-end-radius: var(--radius); }
+.catalog-table td { border-top: 1px solid var(--line); font-size: .875rem; }
 .catalog-table tbody tr { height: 68px; position: relative; }
 .catalog-table tr:hover td, .catalog-table tr:focus-within td { background: #f2f5fa; }
 .catalog-table tr:focus-within { outline: 2px solid #406da1; outline-offset: -2px; }
@@ -118,8 +118,6 @@ select, .form input, textarea { border: 1px solid var(--line); border-radius: va
 .notice.error, .field-error { color: #90252d; }
 .notice.error { background: #fff4f4; border-color: #e9c5c6; }
 .notice.error .text-button { margin-left: 10px; }
-.past-notice { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #fff8e9; border-color: #e3d5b1; }
-.past-notice span { margin-inline-start: 8px; font-size: .875rem; }
 .edit-metadata, .submission { padding: 14px 16px; }
 .form { display: grid; grid-template-columns: minmax(90px, .65fr) minmax(140px, 1.6fr) minmax(110px, 1fr) minmax(110px, 1fr); gap: 10px; margin-top: 8px; }
 .form label, .submission label { display: block; min-width: 0; font-size: .875rem; font-weight: 650; }
@@ -167,9 +165,6 @@ select, .form input, textarea { border: 1px solid var(--line); border-radius: va
 .submission label { margin-bottom: 8px; }
 .submission textarea { resize: vertical; }
 .submission-result { display: flex; align-items: center; gap: 6px; color: #174d2d; }
-.history-table th:nth-child(1) { width: 40%; }
-.history-table th:nth-child(4) { width: 145px; }
-.history-table td:last-child { text-align: right; }
 .confirm-dialog { margin: auto; width: min(460px, calc(100% - 32px)); border: 1px solid var(--line); padding: 20px; border-radius: var(--radius); background: var(--surface); color: var(--ink); }
 .confirm-dialog::backdrop { background: rgb(23 36 52 / 40%); }
 .confirm-dialog p { margin-block: 8px 20px; }
@@ -188,13 +183,12 @@ select, .form input, textarea { border: 1px solid var(--line); border-radius: va
   .container { padding-block: 20px 40px; }
   .filters { grid-template-columns: minmax(0, 1fr) auto; }
   .filters .search { grid-column: 1 / -1; }
-  .catalog-panel, .history-panel { overflow-x: auto; }
+  .catalog-panel { overflow-x: auto; }
   .catalog-table { table-layout: auto; min-width: 0; }
   .catalog-table .name-column { width: 45%; }
   .catalog-table .open-column { width: 24px; }
   .catalog-table :is(th,td) { padding-inline: 7px; }
   .catalog-table td:last-child svg { width: 13px; }
-  .history-table { min-width: 550px; }
   .reader.reader-with-toc { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .document-toc { position: static; max-height: 210px; }
   .edit-actions { position: static; }
