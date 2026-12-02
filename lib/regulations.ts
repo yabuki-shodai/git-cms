@@ -72,6 +72,12 @@ export async function regulations(github: Octokit) {
     const next = Math.max(0, ...documents.map(doc => Number(doc.id.slice(4)))) + 1
     return { documents, sha, nextId: `REG-${String(next).padStart(3, '0')}`, canWrite }
   }
+  async function current(id: string) {
+    const path = pathFor(id)
+    const { sha } = await snapshot()
+    const markdown = await raw(path, sha)
+    return { sha, document: markdown === null ? null : parse(id, markdown) }
+  }
   async function history(id: string): Promise<Version[]> {
     const path = pathFor(id)
     const { sha } = await snapshot()
@@ -80,12 +86,16 @@ export async function regulations(github: Octokit) {
       sha, message: commit.message, date: commit.author?.date ?? '', author: commit.author?.name ?? ''
     }))
   }
-  async function version(id: string, sha: string) {
+  async function historical(id: string, sha: string) {
     validateSha(sha)
-    if (!(await history(id)).some(version => version.sha === sha)) throw new RequestError('過去版が見つかりません。', 404)
+    const past = (await history(id)).find(version => version.sha === sha)
+    if (!past) throw new RequestError('過去版が見つかりません。', 404)
     const markdown = await raw(pathFor(id), sha)
     if (!markdown) throw new RequestError('この版には規程本文がありません。', 404)
-    return parse(id, markdown)
+    return { document: parse(id, markdown), past }
+  }
+  async function version(id: string, sha: string) {
+    return (await historical(id, sha)).document
   }
   async function unchanged(path: string, base: string, latest: string) {
     validateSha(base)
@@ -167,5 +177,5 @@ export async function regulations(github: Octokit) {
     if (before !== markdown) await unchanged(path, base, current.sha)
     return { fields: parse(id, markdown), draft: { branch: ref, sha, before, markdown } }
   }
-  return { list, history, version, save, submit, resume }
+  return { canWrite, current, list, history, historical, version, save, submit, resume }
 }
