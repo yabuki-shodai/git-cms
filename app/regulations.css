@@ -150,7 +150,18 @@ select, .form input, textarea { border: 1px solid var(--line); border-radius: va
 .compare-table :is(del,ins) { text-decoration-thickness: 1px; font-weight: 650; }
 .compare-table del { background: #f9dcdc; }
 .compare-table ins { background: #d2ecd9; }
-.body-comparison td div { white-space: pre-wrap; min-height: 1em; }
+.body-comparison td { padding: 10px 13px; }
+.body-comparison .change-label { display: block; width: fit-content; margin-bottom: 2px; }
+.comparison-markdown { line-height: 1.7; }
+.comparison-markdown :is(h1,h2,h3,h4,h5,h6) { font-size: .95rem; font-weight: 700; }
+.comparison-markdown > :not(:first-child) { margin-top: .45em; }
+.comparison-markdown :is(ul,ol) { padding-left: 1.4em; }
+.comparison-markdown ul { list-style: disc; }
+.comparison-markdown ol { list-style: decimal; }
+.comparison-markdown pre { overflow: auto; }
+.comparison-markdown a { color: var(--navy); text-decoration: underline; }
+.comparison-markdown :is(del,ins) { white-space: pre-wrap; }
+.comparison-empty { margin-top: 7px; padding: 10px 13px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); font-size: .875rem; }
 .submission { margin-top: 20px; }
 .submission > p { margin-bottom: 10px; font-size: .875rem; }
 .submission label { margin-bottom: 8px; }

@@ -1,4 +1,8 @@
-import { diffChars, diffLines } from 'diff'
+import { diffArrays, diffChars } from 'diff'
+import Markdown from 'react-markdown'
+import remarkParse from 'remark-parse'
+import remarkGfm from 'remark-gfm'
+import { unified } from 'unified'
 import { parse } from 'yaml'
 import type { Fields } from '@/lib/model'
 
@@ -29,28 +33,60 @@ function splitDocument(markdown: string | null, id: string): Fields {
   }
 }
 
-function textLines(text: string) {
-  return text.replace(/\n$/, '').split('\n')
+const parser = unified().use(remarkParse).use(remarkGfm)
+type Block = { markdown: string; plainText?: string }
+
+function documentBlocks(body: string): Block[] {
+  const nodes = parser.parse(body).children
+  const sourceOf = (node: typeof nodes[number]) => body.slice(node.position?.start.offset ?? 0, node.position?.end.offset ?? 0)
+  const definitions = nodes.filter(node => node.type === 'definition' || node.type === 'footnoteDefinition')
+  return nodes.flatMap(node => {
+    if (node.type === 'definition' || node.type === 'footnoteDefinition') return []
+    const source = sourceOf(node)
+    if (!source.replace(/<br\s*\/?>/gi, '').trim()) return []
+    const references = new Set<string>()
+    function findReferences(value: unknown) {
+      if (!value || typeof value !== 'object') return
+      const node = value as { type?: string; identifier?: string; children?: unknown[] }
+      if (node.type?.endsWith('Reference') && node.identifier) references.add(node.identifier)
+      node.children?.forEach(findReferences)
+    }
+    findReferences(node)
+    // Follow references nested in footnote definitions as well.
+    for (let size = -1; size !== references.size;) {
+      size = references.size
+      for (const definition of definitions) {
+        if ('identifier' in definition && references.has(definition.identifier)) findReferences(definition)
+      }
+    }
+    const related = definitions.filter(definition => 'identifier' in definition && references.has(definition.identifier))
+    const markdown = [source, ...related.map(sourceOf)].join('\n\n')
+    const plainText = node.type === 'paragraph' && node.children.every(child => child.type === 'text')
+      ? node.children.map(child => child.type === 'text' ? child.value : '').join('') : undefined
+    return [{ markdown, plainText }]
+  })
 }
 
 function compareRows(before: string, after: string) {
-  const changes = diffLines(before, after, { newlineIsToken: false, ignoreNewlineAtEof: true })
-  const rows: { before?: string; after?: string; changed: boolean }[] = []
-  let removals: string[] = []
-  let additions: string[] = []
+  const changes = diffArrays(documentBlocks(before), documentBlocks(after), {
+    comparator: (a, b) => a.markdown === b.markdown,
+  })
+  const rows: { before?: Block; after?: Block; changed: boolean }[] = []
+  let removals: Block[] = []
+  let additions: Block[] = []
   const flush = () => {
-    for (let i = 0; i < Math.max(removals.length, additions.length); i++) {
-      rows.push({ before: removals[i], after: additions[i], changed: true })
+    for (let index = 0; index < Math.max(removals.length, additions.length); index++) {
+      rows.push({ before: removals[index], after: additions[index], changed: true })
     }
     removals = []
     additions = []
   }
   for (const change of changes) {
-    if (change.removed) removals.push(...textLines(change.value))
-    else if (change.added) additions.push(...textLines(change.value))
+    if (change.removed) removals.push(...change.value)
+    else if (change.added) additions.push(...change.value)
     else {
       flush()
-      for (const line of textLines(change.value)) rows.push({ before: line, after: line, changed: false })
+      for (const block of change.value) rows.push({ before: block, after: block, changed: false })
     }
   }
   flush()
@@ -77,25 +113,29 @@ export function Comparison({ id, before, after }: { id: string; before: string |
     </section>
     <section aria-labelledby="compare-body">
       <h2 id="compare-body">規程本文</h2>
-      <table className="compare-table body-comparison">
+      {rows.some(row => row.changed) ? <table className="compare-table body-comparison">
         <thead><tr><th scope="col">改定前</th><th scope="col">改定後</th></tr></thead>
         <tbody>{rows.map((row, index) => {
-          const parts = row.changed && row.before && row.after
-            ? diffChars(row.before, row.after, { maxEditLength: 240 }) : undefined
-          return <tr key={index}>
-            <td className={row.changed && row.before !== undefined ? 'removed' : undefined}>
-              {row.changed && row.before !== undefined && <small>削除</small>}
-              <div>{parts ? parts.map((part, i) => part.added ? null : part.removed ? <del key={i}>{part.value}</del> : part.value)
-                : row.changed && row.before !== undefined ? <del>{row.before || '（空行）'}</del> : row.before ?? '—'}</div>
+          const parts = row.changed && row.before?.plainText && row.after?.plainText &&
+            row.before.plainText !== row.after.plainText
+            ? diffChars(row.before.plainText, row.after.plainText, { maxEditLength: 240 }) : undefined
+          return <tr key={index}>{(['before', 'after'] as const).map(side => {
+            const block = row[side]
+            const removed = side === 'before'
+            return <td key={side} className={row.changed && block ? removed ? 'removed' : 'added' : undefined}>
+              {row.changed && block && <small className="change-label">{removed ? '削除' : '追加'}</small>}
+              {block && <div className="comparison-markdown">
+                {parts ? <p>{parts.map((part, partIndex) => {
+                  if (removed && part.added || !removed && part.removed) return null
+                  if (part.removed) return <del key={partIndex}>{part.value}</del>
+                  if (part.added) return <ins key={partIndex}>{part.value}</ins>
+                  return part.value
+                })}</p> : <Markdown remarkPlugins={[remarkGfm]} remarkRehypeOptions={{ clobberPrefix: `comparison-${side}-${index}-` }}>{block.markdown}</Markdown>}
+              </div>}
             </td>
-            <td className={row.changed && row.after !== undefined ? 'added' : undefined}>
-              {row.changed && row.after !== undefined && <small>追加</small>}
-              <div>{parts ? parts.map((part, i) => part.removed ? null : part.added ? <ins key={i}>{part.value}</ins> : part.value)
-                : row.changed && row.after !== undefined ? <ins>{row.after || '（空行）'}</ins> : row.after ?? '—'}</div>
-            </td>
-          </tr>
+          })}</tr>
         })}</tbody>
-      </table>
+      </table> : <p className="comparison-empty">本文に表示上の変更はありません。</p>}
     </section>
   </div>
 }
