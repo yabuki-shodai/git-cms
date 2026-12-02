@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
-import './globals.css'
+import './tailwind.css'
+import './regulations.css'
 import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/frame.css'
 
